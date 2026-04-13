@@ -1,0 +1,1503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>SIGNAL — A Cooperative Evacuation Game</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap');
+*{margin:0;padding:0;box-sizing:border-box;}
+html,body{width:100%;height:100%;overflow:hidden;background:#000;font-family:'Share Tech Mono',monospace;cursor:crosshair;-webkit-tap-highlight-color:transparent;user-select:none;}
+#gameCanvas{display:block;width:100%;height:100%;}
+#crtOverlay{position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:10;}
+#crtOverlay::before{content:'';position:absolute;top:0;left:0;width:100%;height:100%;background:repeating-linear-gradient(0deg,rgba(0,0,0,0.15) 0px,rgba(0,0,0,0.15) 1px,transparent 1px,transparent 3px);z-index:1;}
+#crtOverlay::after{content:'';position:absolute;top:0;left:0;width:100%;height:100%;background:radial-gradient(ellipse at center,transparent 50%,rgba(0,0,0,0.65) 100%);z-index:2;}
+#noiseCanvas{position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:5;opacity:0.04;mix-blend-mode:screen;}
+#uiLayer{position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:15;display:flex;flex-direction:column;justify-content:space-between;padding:20px;}
+.ui-top{display:flex;justify-content:space-between;align-items:flex-start;}
+.ui-bottom{display:flex;justify-content:center;align-items:flex-end;}
+.hud-text{color:#00ff41;font-size:14px;text-shadow:0 0 10px #00ff41,0 0 20px #00ff4166;letter-spacing:2px;text-transform:uppercase;}
+.hud-large{font-size:22px;}
+.hud-amber{color:#ffb000;text-shadow:0 0 10px #ffb000,0 0 20px #ffb00066;}
+.hud-red{color:#cc0000;text-shadow:0 0 10px #cc0000,0 0 20px #cc000066;}
+.hud-white{color:#fffbe6;text-shadow:0 0 10px #fffbe6,0 0 20px #fffbe666;}
+#cooldownRing{position:fixed;pointer-events:none;z-index:20;width:30px;height:30px;border-radius:50%;border:2px solid transparent;transform:translate(-50%,-50%);display:none;}
+#titleScreen{position:fixed;top:0;left:0;width:100%;height:100%;z-index:100;background:#000;display:flex;flex-direction:column;justify-content:center;align-items:center;transition:opacity 1.5s;}
+.title-main{color:#00ff41;font-size:clamp(48px,10vw,96px);letter-spacing:clamp(10px,3vw,30px);text-shadow:0 0 30px #00ff41,0 0 60px #00ff4188,0 0 100px #00ff4144;margin-bottom:20px;}
+.title-sub{color:#00ff41;font-size:clamp(12px,2vw,18px);letter-spacing:5px;opacity:0.6;margin-bottom:40px;}
+.title-stat{color:#00ff41;font-size:clamp(10px,1.5vw,14px);letter-spacing:3px;opacity:0.4;margin-bottom:30px;}
+.title-prompt{color:#00ff41;font-size:clamp(12px,1.5vw,16px);letter-spacing:3px;animation:blink 1.2s infinite;}
+.title-status{color:#00ff41;font-size:clamp(11px,1.5vw,14px);letter-spacing:2px;opacity:0;margin-top:15px;transition:opacity 0.5s;}
+@keyframes blink{0%,50%{opacity:0.8;}51%,100%{opacity:0.2;}}
+#roundBanner{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:50;pointer-events:none;text-align:center;opacity:0;transition:opacity 0.8s;}
+.round-title{color:#00ff41;font-size:clamp(28px,5vw,48px);letter-spacing:10px;text-shadow:0 0 30px #00ff41,0 0 60px #00ff4188;margin-bottom:10px;}
+.round-sub{color:#00ff41;font-size:clamp(12px,2vw,18px);letter-spacing:5px;opacity:0.6;}
+#resultScreen{position:fixed;top:0;left:0;width:100%;height:100%;z-index:90;background:rgba(0,0,0,0.85);display:none;flex-direction:column;justify-content:center;align-items:center;text-align:center;}
+.result-main{font-size:clamp(32px,6vw,56px);letter-spacing:10px;margin-bottom:20px;}
+.result-stat{color:#00ff41;font-size:clamp(14px,2vw,20px);letter-spacing:3px;margin:8px 0;opacity:0.7;}
+.result-prompt{color:#00ff41;font-size:clamp(12px,1.5vw,16px);letter-spacing:3px;margin-top:30px;animation:blink 1.2s infinite;}
+</style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+<canvas id="noiseCanvas"></canvas>
+<div id="crtOverlay"></div>
+<div id="uiLayer">
+  <div class="ui-top">
+    <div id="hudLeft" class="hud-text"></div>
+    <div id="hudRight" class="hud-text" style="text-align:right;"></div>
+  </div>
+  <div class="ui-bottom">
+    <div id="hudBottom" class="hud-text" style="text-align:center;"></div>
+  </div>
+</div>
+<div id="cooldownRing"></div>
+<div id="titleScreen">
+  <div class="title-main" id="titleText"></div>
+  <div class="title-sub">A COOPERATIVE EVACUATION GAME</div>
+  <div class="title-stat" id="titleStat">WORLDWIDE: 847,293 CIVILIANS EVACUATED</div>
+  <div class="title-prompt" id="titlePrompt">CLICK ANYWHERE TO CONNECT</div>
+  <div class="title-status" id="titleStatus"></div>
+</div>
+<div id="roundBanner">
+  <div class="round-title" id="roundTitle"></div>
+  <div class="round-sub" id="roundSub"></div>
+</div>
+<div id="resultScreen">
+  <div class="result-main" id="resultTitle"></div>
+  <div id="resultStats"></div>
+  <div class="result-prompt" id="resultPrompt">CLICK TO CONTINUE</div>
+</div>
+<script>
+// ═══════════════════════════════════════════════════════
+// SIGNAL — Core Game Engine
+// ═══════════════════════════════════════════════════════
+
+const C = document.getElementById('gameCanvas');
+const ctx = C.getContext('2d');
+const NC = document.getElementById('noiseCanvas');
+const nctx = NC.getContext('2d');
+
+// ── Constants ──
+const COLORS = {
+  bg: '#000000',
+  green: '#00ff41',
+  amber: '#ffb000',
+  red: '#880000',
+  redBright: '#cc0000',
+  white: '#fffbe6',
+  cyan: '#00d4ff',
+  pink: '#ff6b9d',
+  gold: '#ffd700',
+  lavender: '#b388ff'
+};
+const PLAYER_COLORS = [COLORS.cyan, COLORS.pink, COLORS.gold, COLORS.lavender];
+const PLAYER_PITCHES = [262, 330, 392, 494]; // C4, E4, G4, B4
+const PING_COOLDOWN = 1500;
+const PING_RADIUS = 60;
+const PING_EXPAND_TIME = 1000;
+const PING_DOT_TIME = 4000;
+const PING_GHOST_TIME = 15000;
+const CIVILIAN_REVEAL_TIME = 3000;
+const DANGER_WARN_TIME = 5000;
+const DANGER_KILL_TIME = 10000;
+
+// ── State ──
+let W, H, cx, cy;
+let gameState = 'title'; // title, preround, playing, result, portal
+let currentRound = 0;
+let totalSaved = 847293;
+let roundStartTime = 0;
+let lastPingTime = 0;
+let mouseX = 0, mouseY = 0;
+let flickerAlpha = 1;
+let sweepAngle = 0;
+let frameCount = 0;
+let playerColor = COLORS.cyan;
+let playerPitch = 262;
+let playerIndex = 0;
+
+// Round definitions
+const ROUNDS = [
+  { name: 'THE VILLAGE', civCount: 10, safetyCount: 2, mapSize: 0.7, dangerSpeed: 0.08, dangerCount: 2, desc: 'SMALL SETTLEMENT — LOW THREAT' },
+  { name: 'THE CITY', civCount: 14, safetyCount: 3, mapSize: 0.85, dangerSpeed: 0.1, dangerCount: 3, desc: 'URBAN AREA — MODERATE THREAT' },
+  { name: 'THE COAST', civCount: 15, safetyCount: 3, mapSize: 0.9, dangerSpeed: 0.12, dangerCount: 3, desc: 'SHORELINE — WATER HAZARDS' },
+  { name: 'THE CAPITAL', civCount: 18, safetyCount: 4, mapSize: 1.0, dangerSpeed: 0.15, dangerCount: 4, desc: 'DENSE POPULATION — HIGH THREAT' },
+  { name: 'THE BORDER', civCount: 20, safetyCount: 3, mapSize: 1.0, dangerSpeed: 0.18, dangerCount: 5, desc: 'NARROW CORRIDOR — CRITICAL' }
+];
+
+// Entity arrays
+let civilians = [];
+let dangerZones = [];
+let safetyZones = [];
+let pings = [];
+let ghostPings = [];
+let particles = [];
+let terrain = { contours: [], rivers: [], roads: [], buildings: [] };
+
+// AI ghost operators
+let ghosts = [];
+const GHOST_COUNT = 2;
+
+// ── Audio Engine ──
+let audioCtx = null;
+let masterGain = null;
+let ambientDrone = null;
+let staticNoise = null;
+let heartbeatInterval = null;
+let rescueHarmony = [];
+
+function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = 0.5;
+  masterGain.connect(audioCtx.destination);
+
+  // Ambient drone
+  const drone = audioCtx.createOscillator();
+  drone.type = 'sine';
+  drone.frequency.value = 30;
+  const droneGain = audioCtx.createGain();
+  droneGain.gain.value = 0.03;
+  drone.connect(droneGain);
+  droneGain.connect(masterGain);
+  drone.start();
+  ambientDrone = { osc: drone, gain: droneGain };
+
+  // Static
+  const bufSize = audioCtx.sampleRate * 2;
+  const buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+  const staticSrc = audioCtx.createBufferSource();
+  staticSrc.buffer = buf;
+  staticSrc.loop = true;
+  const staticGain = audioCtx.createGain();
+  staticGain.gain.value = 0.008;
+  const staticFilter = audioCtx.createBiquadFilter();
+  staticFilter.type = 'highpass';
+  staticFilter.frequency.value = 3000;
+  staticSrc.connect(staticFilter);
+  staticFilter.connect(staticGain);
+  staticGain.connect(masterGain);
+  staticSrc.start();
+  staticNoise = { src: staticSrc, gain: staticGain };
+}
+
+function playPingSound(pitch, volume = 0.3) {
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  osc.type = 'sine';
+  osc.frequency.value = pitch * (0.97 + Math.random() * 0.06);
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(volume, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 2);
+  // Simple delay for reverb feel
+  const delay = audioCtx.createDelay(0.5);
+  delay.delayTime.value = 0.15;
+  const fb = audioCtx.createGain();
+  fb.gain.value = 0.3;
+  const dg = audioCtx.createGain();
+  dg.gain.value = 0.2;
+  osc.connect(g);
+  g.connect(masterGain);
+  g.connect(delay);
+  delay.connect(fb);
+  fb.connect(delay);
+  delay.connect(dg);
+  dg.connect(masterGain);
+  osc.start(t);
+  osc.stop(t + 2.5);
+}
+
+function playRescueChime() {
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  [523, 659, 784, 1047].forEach((f, i) => {
+    const osc = audioCtx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.value = f;
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0, t + i * 0.12);
+    g.gain.linearRampToValueAtTime(0.15, t + i * 0.12 + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.12 + 1);
+    osc.connect(g);
+    g.connect(masterGain);
+    osc.start(t + i * 0.12);
+    osc.stop(t + i * 0.12 + 1.2);
+  });
+}
+
+function playLossSound() {
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  // Static burst
+  const bufSize = audioCtx.sampleRate;
+  const buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf;
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(0.2, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+  src.connect(g);
+  g.connect(masterGain);
+  src.start(t);
+  src.stop(t + 0.6);
+  // Descending tone
+  const osc = audioCtx.createOscillator();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(400, t);
+  osc.frequency.exponentialRampToValueAtTime(50, t + 1.5);
+  const og = audioCtx.createGain();
+  og.gain.setValueAtTime(0.1, t);
+  og.gain.exponentialRampToValueAtTime(0.001, t + 1.5);
+  osc.connect(og);
+  og.connect(masterGain);
+  osc.start(t);
+  osc.stop(t + 2);
+}
+
+function playSuccessSound() {
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  [262, 330, 392, 523, 659].forEach((f, i) => {
+    const osc = audioCtx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = f;
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0, t + i * 0.3);
+    g.gain.linearRampToValueAtTime(0.12, t + i * 0.3 + 0.1);
+    g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.3 + 3);
+    osc.connect(g);
+    g.connect(masterGain);
+    osc.start(t + i * 0.3);
+    osc.stop(t + i * 0.3 + 3.5);
+  });
+}
+
+function playFailSound() {
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(200, t);
+  osc.frequency.exponentialRampToValueAtTime(30, t + 3);
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(0.15, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 3);
+  const dist = audioCtx.createWaveShaperFunction ? null : audioCtx.createWaveShaper();
+  osc.connect(g);
+  g.connect(masterGain);
+  osc.start(t);
+  osc.stop(t + 3.5);
+}
+
+function playRumble(vol = 0.05) {
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  const bufSize = audioCtx.sampleRate * 2;
+  const buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf;
+  src.loop = false;
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 80;
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 2);
+  src.connect(filter);
+  filter.connect(g);
+  g.connect(masterGain);
+  src.start(t);
+  src.stop(t + 2.5);
+}
+
+
+// ═══════════════════════════════════════════════════════
+// Terrain Generation
+// ═══════════════════════════════════════════════════════
+
+function generateTerrain() {
+  terrain = { contours: [], rivers: [], roads: [], buildings: [] };
+  const mw = W * 0.8, mh = H * 0.8;
+  const ox = W * 0.1, oy = H * 0.1;
+
+  // Contour lines (elevation)
+  for (let i = 0; i < 12; i++) {
+    const pts = [];
+    const baseX = ox + Math.random() * mw;
+    const baseY = oy + Math.random() * mh;
+    const r = 40 + Math.random() * 120;
+    const segs = 20 + Math.floor(Math.random() * 15);
+    for (let j = 0; j <= segs; j++) {
+      const a = (j / segs) * Math.PI * 2;
+      const rr = r + Math.sin(a * 3) * 20 + Math.random() * 15;
+      pts.push({ x: baseX + Math.cos(a) * rr, y: baseY + Math.sin(a) * rr });
+    }
+    terrain.contours.push(pts);
+  }
+
+  // Rivers
+  for (let i = 0; i < 2; i++) {
+    const pts = [];
+    let rx = ox + Math.random() * mw;
+    let ry = oy;
+    for (let j = 0; j < 15; j++) {
+      pts.push({ x: rx, y: ry });
+      rx += (Math.random() - 0.5) * 80;
+      ry += mh / 14;
+    }
+    terrain.rivers.push(pts);
+  }
+
+  // Roads
+  for (let i = 0; i < 4; i++) {
+    const pts = [];
+    if (Math.random() > 0.5) {
+      let rx = ox;
+      const ry = oy + Math.random() * mh;
+      for (let j = 0; j < 10; j++) {
+        pts.push({ x: rx, y: ry + (Math.random() - 0.5) * 20 });
+        rx += mw / 9;
+      }
+    } else {
+      const rx = ox + Math.random() * mw;
+      let ry = oy;
+      for (let j = 0; j < 10; j++) {
+        pts.push({ x: rx + (Math.random() - 0.5) * 20, y: ry });
+        ry += mh / 9;
+      }
+    }
+    terrain.roads.push(pts);
+  }
+
+  // Buildings (city blocks)
+  for (let i = 0; i < 20; i++) {
+    terrain.buildings.push({
+      x: ox + Math.random() * mw,
+      y: oy + Math.random() * mh,
+      w: 8 + Math.random() * 20,
+      h: 8 + Math.random() * 20
+    });
+  }
+}
+
+function drawTerrain(revealAlpha = 0.06) {
+  ctx.save();
+  ctx.globalAlpha = revealAlpha;
+
+  // Contour lines
+  ctx.strokeStyle = '#0a1a0a';
+  ctx.lineWidth = 1;
+  terrain.contours.forEach(pts => {
+    ctx.beginPath();
+    pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+    ctx.stroke();
+  });
+
+  // Rivers
+  ctx.strokeStyle = '#001540';
+  ctx.lineWidth = 2;
+  terrain.rivers.forEach(pts => {
+    ctx.beginPath();
+    pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+    ctx.stroke();
+  });
+
+  // Roads
+  ctx.strokeStyle = '#111111';
+  ctx.lineWidth = 1.5;
+  terrain.roads.forEach(pts => {
+    ctx.beginPath();
+    pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+    ctx.stroke();
+  });
+
+  // Buildings
+  ctx.fillStyle = '#080808';
+  terrain.buildings.forEach(b => {
+    ctx.fillRect(b.x - b.w/2, b.y - b.h/2, b.w, b.h);
+  });
+
+  ctx.restore();
+}
+
+// ═══════════════════════════════════════════════════════
+// Entity Generation
+// ═══════════════════════════════════════════════════════
+
+function generateRound(roundIdx) {
+  const rd = ROUNDS[roundIdx];
+  civilians = [];
+  dangerZones = [];
+  safetyZones = [];
+  pings = [];
+  ghostPings = [];
+  particles = [];
+
+  const mapPad = 80;
+  const mw = W - mapPad * 2;
+  const mh = H - mapPad * 2;
+
+  // Safety zones at edges
+  const edgePositions = [
+    { x: mapPad + 40, y: H / 2 },
+    { x: W - mapPad - 40, y: H / 2 },
+    { x: W / 2, y: mapPad + 40 },
+    { x: W / 2, y: H - mapPad - 40 },
+    { x: mapPad + 80, y: mapPad + 80 },
+    { x: W - mapPad - 80, y: H - mapPad - 80 }
+  ];
+  const shuffled = edgePositions.sort(() => Math.random() - 0.5);
+  for (let i = 0; i < rd.safetyCount; i++) {
+    safetyZones.push({
+      x: shuffled[i].x,
+      y: shuffled[i].y,
+      radius: 45,
+      capacity: 8,
+      current: 0,
+      pulsePhase: Math.random() * Math.PI * 2,
+      flashAlpha: 0
+    });
+  }
+
+  // Civilians in clusters away from safety zones
+  let placed = 0;
+  while (placed < rd.civCount) {
+    const clusterSize = Math.min(2 + Math.floor(Math.random() * 4), rd.civCount - placed);
+    const clusterX = mapPad + 100 + Math.random() * (mw - 200);
+    const clusterY = mapPad + 100 + Math.random() * (mh - 200);
+
+    // Ensure cluster is far from safety zones
+    const tooClose = safetyZones.some(sz => {
+      const dx = sz.x - clusterX, dy = sz.y - clusterY;
+      return Math.sqrt(dx*dx + dy*dy) < 150;
+    });
+    if (tooClose) continue;
+
+    for (let i = 0; i < clusterSize; i++) {
+      civilians.push({
+        x: clusterX + (Math.random() - 0.5) * 40,
+        y: clusterY + (Math.random() - 0.5) * 40,
+        vx: 0, vy: 0,
+        alive: true,
+        rescued: false,
+        revealed: false,
+        revealTime: 0,
+        inDanger: false,
+        dangerTimer: 0,
+        pulsePhase: Math.random() * Math.PI * 2,
+        trail: []
+      });
+      placed++;
+    }
+  }
+
+  // Danger zones at edges/corners
+  const dangerPositions = [
+    { x: 0, y: 0 }, { x: W, y: 0 }, { x: 0, y: H }, { x: W, y: H },
+    { x: W/2, y: 0 }, { x: 0, y: H/2 }, { x: W, y: H/2 }, { x: W/2, y: H }
+  ].sort(() => Math.random() - 0.5);
+
+  for (let i = 0; i < rd.dangerCount; i++) {
+    dangerZones.push({
+      x: dangerPositions[i].x,
+      y: dangerPositions[i].y,
+      radius: 40 + Math.random() * 30,
+      expandRate: rd.dangerSpeed,
+      warning: false,
+      warningTime: 0,
+      active: true,
+      pulsePhase: Math.random() * Math.PI * 2
+    });
+  }
+
+  // Ghost operators (AI)
+  ghosts = [];
+  for (let i = 0; i < GHOST_COUNT; i++) {
+    ghosts.push({
+      colorIndex: 1 + i,
+      nextPingTime: 3000 + Math.random() * 5000,
+      target: null
+    });
+  }
+
+  generateTerrain();
+}
+
+// ═══════════════════════════════════════════════════════
+// Pings
+// ═══════════════════════════════════════════════════════
+
+function createPing(x, y, colorIdx, isGhost = false) {
+  const now = Date.now();
+  const color = PLAYER_COLORS[colorIdx] || COLORS.cyan;
+  pings.push({
+    x, y,
+    color,
+    startTime: now,
+    expandDone: false,
+    isGhost
+  });
+  ghostPings.push({
+    x, y,
+    color,
+    startTime: now,
+    isGhost
+  });
+
+  // Reveal nearby civilians
+  civilians.forEach(c => {
+    if (!c.alive || c.rescued) return;
+    const dx = c.x - x, dy = c.y - y;
+    if (Math.sqrt(dx*dx + dy*dy) < PING_RADIUS + 20) {
+      c.revealed = true;
+      c.revealTime = now;
+    }
+  });
+
+  // Sound
+  playPingSound(PLAYER_PITCHES[colorIdx] || 262, isGhost ? 0.12 : 0.3);
+}
+
+// ═══════════════════════════════════════════════════════
+// Ghost AI
+// ═══════════════════════════════════════════════════════
+
+function updateGhosts(dt, now) {
+  ghosts.forEach(g => {
+    g.nextPingTime -= dt;
+    if (g.nextPingTime <= 0) {
+      // Find a useful ping location
+      let target = null;
+      const aliveCivs = civilians.filter(c => c.alive && !c.rescued);
+      if (aliveCivs.length > 0) {
+        const roll = Math.random();
+        if (roll < 0.4) {
+          // Ping near a civilian
+          const c = aliveCivs[Math.floor(Math.random() * aliveCivs.length)];
+          target = { x: c.x + (Math.random()-0.5)*30, y: c.y + (Math.random()-0.5)*30 };
+        } else if (roll < 0.7) {
+          // Ping near a safety zone
+          const sz = safetyZones[Math.floor(Math.random() * safetyZones.length)];
+          target = { x: sz.x + (Math.random()-0.5)*20, y: sz.y + (Math.random()-0.5)*20 };
+        } else {
+          // Ping a path between civilian and safety
+          const c = aliveCivs[Math.floor(Math.random() * aliveCivs.length)];
+          const sz = safetyZones.reduce((closest, s) => {
+            const d1 = Math.hypot(s.x-c.x, s.y-c.y);
+            const d2 = Math.hypot(closest.x-c.x, closest.y-c.y);
+            return d1 < d2 ? s : closest;
+          }, safetyZones[0]);
+          const t = 0.3 + Math.random() * 0.4;
+          target = { x: c.x + (sz.x - c.x) * t, y: c.y + (sz.y - c.y) * t };
+        }
+      }
+      if (target) {
+        createPing(target.x, target.y, g.colorIndex, true);
+      }
+      g.nextPingTime = 4000 + Math.random() * 6000;
+    }
+  });
+}
+
+
+// ═══════════════════════════════════════════════════════
+// Game Update Logic
+// ═══════════════════════════════════════════════════════
+
+function updateGame(dt, now) {
+  if (gameState !== 'playing') return;
+
+  const elapsed = (now - roundStartTime) / 1000;
+  const rd = ROUNDS[currentRound];
+
+  // Expand danger zones
+  dangerZones.forEach(dz => {
+    if (!dz.active) return;
+    // Accelerate over time
+    const accel = 1 + elapsed / 120;
+    dz.radius += dz.expandRate * accel * (dt / 16);
+    dz.pulsePhase += dt * 0.003;
+  });
+
+  // Spawn new danger zones periodically (every 45 seconds after 30s)
+  if (elapsed > 30 && Math.random() < 0.0003 * dt && dangerZones.length < rd.dangerCount + 3) {
+    const wx = 100 + Math.random() * (W - 200);
+    const wy = 100 + Math.random() * (H - 200);
+    dangerZones.push({
+      x: wx, y: wy,
+      radius: 0,
+      expandRate: rd.dangerSpeed * 0.8,
+      warning: true,
+      warningTime: now,
+      active: false,
+      pulsePhase: 0
+    });
+  }
+
+  // Activate warned danger zones
+  dangerZones.forEach(dz => {
+    if (dz.warning && now - dz.warningTime > DANGER_WARN_TIME) {
+      dz.warning = false;
+      dz.active = true;
+      playRumble(0.08);
+    }
+  });
+
+  // Update civilians
+  let allDone = true;
+  let anyLost = false;
+  civilians.forEach(c => {
+    if (!c.alive || c.rescued) return;
+    allDone = false;
+
+    // Check if in danger zone
+    c.inDanger = false;
+    dangerZones.forEach(dz => {
+      if (!dz.active) return;
+      const dx = c.x - dz.x, dy = c.y - dz.y;
+      if (Math.sqrt(dx*dx + dy*dy) < dz.radius) {
+        c.inDanger = true;
+        c.dangerTimer += dt;
+      }
+    });
+    if (!c.inDanger) c.dangerTimer = Math.max(0, c.dangerTimer - dt * 0.5);
+
+    // Kill if in danger too long
+    if (c.dangerTimer > DANGER_KILL_TIME) {
+      c.alive = false;
+      playLossSound();
+      // Red flash particles
+      for (let i = 0; i < 12; i++) {
+        particles.push({
+          x: c.x, y: c.y,
+          vx: (Math.random()-0.5) * 3,
+          vy: (Math.random()-0.5) * 3,
+          life: 1,
+          decay: 0.015 + Math.random() * 0.01,
+          color: COLORS.redBright,
+          radius: 2 + Math.random() * 2
+        });
+      }
+      return;
+    }
+
+    // Move toward nearest recent ping
+    let targetX = null, targetY = null;
+    let bestDist = Infinity;
+    const allPings = [...pings, ...ghostPings];
+    allPings.forEach(p => {
+      if (now - p.startTime > 8000) return;
+      const dx = p.x - c.x, dy = p.y - c.y;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist < 120 && dist < bestDist) {
+        bestDist = dist;
+        targetX = p.x;
+        targetY = p.y;
+      }
+    });
+
+    // Also attract toward safety zones if close
+    safetyZones.forEach(sz => {
+      if (sz.current >= sz.capacity) return;
+      const dx = sz.x - c.x, dy = sz.y - c.y;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist < 80) {
+        targetX = sz.x;
+        targetY = sz.y;
+        bestDist = dist;
+      }
+    });
+
+    if (targetX !== null) {
+      const dx = targetX - c.x, dy = targetY - c.y;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist > 2) {
+        c.vx += (dx / dist) * 0.015 * (dt / 16);
+        c.vy += (dy / dist) * 0.015 * (dt / 16);
+      }
+    } else {
+      // Wander
+      c.vx += (Math.random() - 0.5) * 0.005;
+      c.vy += (Math.random() - 0.5) * 0.005;
+    }
+
+    // Damping
+    c.vx *= 0.98;
+    c.vy *= 0.98;
+    const speed = Math.sqrt(c.vx*c.vx + c.vy*c.vy);
+    const maxSpeed = 0.8;
+    if (speed > maxSpeed) { c.vx *= maxSpeed/speed; c.vy *= maxSpeed/speed; }
+
+    c.x += c.vx * dt;
+    c.y += c.vy * dt;
+
+    // Keep in bounds
+    c.x = Math.max(60, Math.min(W - 60, c.x));
+    c.y = Math.max(60, Math.min(H - 60, c.y));
+
+    // Trail
+    if (frameCount % 8 === 0) {
+      c.trail.push({ x: c.x, y: c.y, time: now });
+      if (c.trail.length > 20) c.trail.shift();
+    }
+
+    // Check rescue
+    safetyZones.forEach(sz => {
+      if (sz.current >= sz.capacity) return;
+      const dx = c.x - sz.x, dy = c.y - sz.y;
+      if (Math.sqrt(dx*dx + dy*dy) < sz.radius) {
+        c.rescued = true;
+        sz.current++;
+        sz.flashAlpha = 1;
+        totalSaved++;
+        playRescueChime();
+        // Warm white particles
+        for (let i = 0; i < 20; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const spd = 0.5 + Math.random() * 2;
+          particles.push({
+            x: c.x, y: c.y,
+            vx: Math.cos(angle) * spd,
+            vy: Math.sin(angle) * spd - 0.5,
+            life: 1,
+            decay: 0.008 + Math.random() * 0.008,
+            color: COLORS.white,
+            radius: 1.5 + Math.random() * 2
+          });
+        }
+      }
+    });
+
+    c.pulsePhase += dt * 0.005;
+    if (now - c.revealTime > CIVILIAN_REVEAL_TIME) c.revealed = false;
+  });
+
+  // Update particles
+  particles = particles.filter(p => {
+    p.x += p.vx * (dt * 0.5);
+    p.y += p.vy * (dt * 0.5);
+    p.vy -= 0.01;
+    p.life -= p.decay * (dt / 16);
+    return p.life > 0;
+  });
+
+  // Update ghosts
+  updateGhosts(dt, now);
+
+  // Clean old pings
+  pings = pings.filter(p => now - p.startTime < PING_DOT_TIME);
+  ghostPings = ghostPings.filter(p => now - p.startTime < PING_GHOST_TIME);
+
+  // Safety zone flash decay
+  safetyZones.forEach(sz => {
+    sz.flashAlpha *= 0.97;
+    sz.pulsePhase += dt * 0.003;
+  });
+
+  // Check win/lose condition
+  const aliveCivs = civilians.filter(c => c.alive && !c.rescued);
+  const rescuedCount = civilians.filter(c => c.rescued).length;
+  const deadCount = civilians.filter(c => !c.alive).length;
+
+  if (aliveCivs.length === 0 && rescuedCount > 0) {
+    // Round over
+    if (deadCount === 0) {
+      showResult(true, rescuedCount, civilians.length);
+    } else {
+      showResult(rescuedCount > civilians.length * 0.5, rescuedCount, civilians.length);
+    }
+  }
+
+  // Check if all map is covered (lose)
+  const mapCovered = dangerZones.some(dz => dz.radius > Math.max(W, H) * 0.8);
+  if (mapCovered && aliveCivs.length > 0) {
+    showResult(false, rescuedCount, civilians.length);
+  }
+}
+
+
+// ═══════════════════════════════════════════════════════
+// Rendering
+// ═══════════════════════════════════════════════════════
+
+function drawGrid() {
+  ctx.save();
+  ctx.strokeStyle = COLORS.green;
+  ctx.globalAlpha = 0.04;
+  ctx.lineWidth = 0.5;
+  const gridSize = 60;
+  for (let x = gridSize; x < W; x += gridSize) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, H);
+    ctx.stroke();
+  }
+  for (let y = gridSize; y < H; y += gridSize) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(W, y);
+    ctx.stroke();
+  }
+  // Grid labels
+  ctx.globalAlpha = 0.12;
+  ctx.fillStyle = COLORS.green;
+  ctx.font = '9px "Share Tech Mono", monospace';
+  const letters = 'ABCDEFGHIJKLMNOP';
+  for (let x = gridSize, i = 0; x < W; x += gridSize, i++) {
+    ctx.fillText(letters[i % letters.length], x - 3, 12);
+  }
+  for (let y = gridSize, i = 0; y < H; y += gridSize, i++) {
+    ctx.fillText(String(i + 1), 3, y + 3);
+  }
+  ctx.restore();
+}
+
+function drawSweep(now) {
+  sweepAngle += 0.025;
+  if (sweepAngle > Math.PI * 2) sweepAngle -= Math.PI * 2;
+
+  ctx.save();
+  // Sweep trail (fading wedge)
+  const trailAngle = 0.5;
+  if (ctx.createConicGradient) {
+    const grad = ctx.createConicGradient(sweepAngle - trailAngle, cx, cy);
+    grad.addColorStop(0, 'rgba(0,255,65,0)');
+    grad.addColorStop(trailAngle / (Math.PI * 2), 'rgba(0,255,65,0.06)');
+    grad.addColorStop(trailAngle / (Math.PI * 2) + 0.001, 'rgba(0,255,65,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.max(W, H), 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Fallback: draw a simple fading arc for the sweep trail
+    const maxR = Math.max(W, H);
+    ctx.globalAlpha = 0.04;
+    ctx.fillStyle = COLORS.green;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, maxR, sweepAngle - trailAngle, sweepAngle);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = flickerAlpha;
+  }
+
+  // Sweep line
+  ctx.strokeStyle = 'rgba(0,255,65,0.15)';
+  ctx.lineWidth = 1;
+  ctx.shadowColor = COLORS.green;
+  ctx.shadowBlur = 10;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(cx + Math.cos(sweepAngle) * Math.max(W, H), cy + Math.sin(sweepAngle) * Math.max(W, H));
+  ctx.stroke();
+
+  // Reveal civilians under sweep
+  const sa = sweepAngle;
+  civilians.forEach(c => {
+    if (!c.alive || c.rescued) return;
+    const angle = Math.atan2(c.y - cy, c.x - cx);
+    let diff = ((angle - sa) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+    if (diff < 0.06 || diff > Math.PI * 2 - 0.06) {
+      c.revealed = true;
+      c.revealTime = Date.now();
+    }
+  });
+
+  ctx.restore();
+}
+
+function drawDangerZones(now) {
+  dangerZones.forEach(dz => {
+    ctx.save();
+    if (dz.warning) {
+      // Amber warning pulse
+      const t = (now - dz.warningTime) / DANGER_WARN_TIME;
+      const pulse = 0.3 + Math.sin(t * Math.PI * 8) * 0.3;
+      ctx.strokeStyle = COLORS.amber;
+      ctx.globalAlpha = pulse;
+      ctx.lineWidth = 2;
+      ctx.shadowColor = COLORS.amber;
+      ctx.shadowBlur = 15;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.arc(dz.x, dz.y, 30 + t * 20, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else if (dz.active) {
+      // Red danger zone
+      const pulse = Math.sin(dz.pulsePhase) * 0.15;
+
+      // Interior fog
+      const fogGrad = ctx.createRadialGradient(dz.x, dz.y, 0, dz.x, dz.y, dz.radius);
+      fogGrad.addColorStop(0, 'rgba(136,0,0,0.08)');
+      fogGrad.addColorStop(0.7, 'rgba(136,0,0,0.04)');
+      fogGrad.addColorStop(1, 'rgba(136,0,0,0)');
+      ctx.fillStyle = fogGrad;
+      ctx.beginPath();
+      ctx.arc(dz.x, dz.y, dz.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Edge ring
+      ctx.strokeStyle = COLORS.redBright;
+      ctx.globalAlpha = 0.4 + pulse;
+      ctx.lineWidth = 2;
+      ctx.shadowColor = '#ff0000';
+      ctx.shadowBlur = 20;
+      ctx.beginPath();
+      ctx.arc(dz.x, dz.y, dz.radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Static at edge (small random dots along circumference)
+      ctx.globalAlpha = 0.2;
+      for (let i = 0; i < 30; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = dz.radius + (Math.random() - 0.5) * 10;
+        const sx = dz.x + Math.cos(a) * r;
+        const sy = dz.y + Math.sin(a) * r;
+        ctx.fillStyle = Math.random() > 0.5 ? COLORS.redBright : '#ff000066';
+        ctx.fillRect(sx, sy, 1 + Math.random(), 1 + Math.random());
+      }
+    }
+    ctx.restore();
+  });
+}
+
+function drawSafetyZones(now) {
+  safetyZones.forEach(sz => {
+    ctx.save();
+    const pulse = 0.5 + Math.sin(sz.pulsePhase) * 0.2;
+
+    // Outer glow
+    ctx.strokeStyle = COLORS.green;
+    ctx.globalAlpha = pulse * 0.4;
+    ctx.lineWidth = 2;
+    ctx.shadowColor = COLORS.green;
+    ctx.shadowBlur = 15;
+    ctx.beginPath();
+    ctx.arc(sz.x, sz.y, sz.radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Inner ring  
+    ctx.globalAlpha = pulse * 0.15;
+    ctx.fillStyle = COLORS.green;
+    ctx.beginPath();
+    ctx.arc(sz.x, sz.y, sz.radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Flash effect (when civilian rescued)
+    if (sz.flashAlpha > 0.01) {
+      const flashGrad = ctx.createRadialGradient(sz.x, sz.y, 0, sz.x, sz.y, 120);
+      flashGrad.addColorStop(0, `rgba(255,251,230,${sz.flashAlpha * 0.6})`);
+      flashGrad.addColorStop(0.5, `rgba(255,251,230,${sz.flashAlpha * 0.2})`);
+      flashGrad.addColorStop(1, 'rgba(255,251,230,0)');
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = flashGrad;
+      ctx.beginPath();
+      ctx.arc(sz.x, sz.y, 120, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Reveal terrain during flash
+      drawTerrain(sz.flashAlpha * 0.3);
+    }
+
+    // Capacity label
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = sz.current >= sz.capacity ? COLORS.amber : COLORS.green;
+    ctx.font = '11px "Share Tech Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.shadowBlur = 5;
+    const label = sz.current >= sz.capacity ? 'FULL' : `${sz.current}/${sz.capacity}`;
+    ctx.fillText(label, sz.x, sz.y + sz.radius + 15);
+
+    ctx.restore();
+  });
+}
+
+function drawCivilians(now) {
+  civilians.forEach(c => {
+    if (!c.alive || c.rescued) return;
+
+    const visible = c.revealed;
+    const baseAlpha = visible ? 0.8 : 0.08;
+
+    ctx.save();
+
+    // Trail
+    if (visible && c.trail.length > 1) {
+      ctx.strokeStyle = COLORS.green;
+      ctx.lineWidth = 0.5;
+      c.trail.forEach((t, i) => {
+        const age = (now - t.time) / 5000;
+        ctx.globalAlpha = Math.max(0, (1 - age) * 0.15);
+        if (i > 0) {
+          ctx.beginPath();
+          ctx.moveTo(c.trail[i-1].x, c.trail[i-1].y);
+          ctx.lineTo(t.x, t.y);
+          ctx.stroke();
+        }
+      });
+    }
+
+    // Determine color
+    let color = COLORS.green;
+    if (c.inDanger) {
+      const urgency = c.dangerTimer / DANGER_KILL_TIME;
+      color = urgency > 0.5 ? COLORS.redBright : COLORS.amber;
+    }
+
+    // Pulsing dot
+    const pulseR = 2.5 + Math.sin(c.pulsePhase) * (c.inDanger ? 2 : 1);
+    ctx.globalAlpha = baseAlpha;
+    ctx.fillStyle = color;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = visible ? 12 : 3;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, pulseR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Frantic flicker when in danger
+    if (c.inDanger && Math.random() > 0.5) {
+      ctx.globalAlpha = 0.3;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, pulseR + 2, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  });
+}
+
+function drawPings(now) {
+  // Active pings
+  pings.forEach(p => {
+    const age = now - p.startTime;
+    ctx.save();
+
+    // Expanding ring
+    if (age < PING_EXPAND_TIME) {
+      const t = age / PING_EXPAND_TIME;
+      const r = t * PING_RADIUS;
+      const alpha = (1 - t) * (p.isGhost ? 0.3 : 0.7);
+      ctx.strokeStyle = p.color;
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = 3 - t * 2;
+      ctx.shadowColor = p.color;
+      ctx.shadowBlur = 15;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Center dot
+    const dotAlpha = Math.max(0, 1 - age / PING_DOT_TIME) * (p.isGhost ? 0.3 : 0.6);
+    ctx.globalAlpha = dotAlpha;
+    ctx.fillStyle = p.color;
+    ctx.shadowColor = p.color;
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  });
+
+  // Ghost marks (faded history)
+  ghostPings.forEach(p => {
+    const age = now - p.startTime;
+    if (age < PING_DOT_TIME) return; // Still active
+    const ghostAlpha = Math.max(0, 1 - age / PING_GHOST_TIME) * 0.08;
+    ctx.save();
+    ctx.globalAlpha = ghostAlpha;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  });
+}
+
+function drawParticles() {
+  particles.forEach(p => {
+    ctx.save();
+    ctx.globalAlpha = p.life;
+    ctx.fillStyle = p.color;
+    ctx.shadowColor = p.color;
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.radius * p.life, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  });
+}
+
+function drawHUD(now) {
+  if (gameState !== 'playing') return;
+  const rescued = civilians.filter(c => c.rescued).length;
+  const dead = civilians.filter(c => !c.alive).length;
+  const total = civilians.length;
+  const alive = total - rescued - dead;
+
+  const rd = ROUNDS[currentRound];
+  document.getElementById('hudLeft').innerHTML =
+    `<span class="hud-large">ROUND ${currentRound + 1}</span><br>${rd.name}`;
+
+  let evac = `EVACUATED: ${rescued}/${total}`;
+  if (dead > 0) evac += `<br><span class="hud-red">LOST: ${dead}</span>`;
+  document.getElementById('hudRight').innerHTML = evac;
+
+  // Cooldown indicator
+  const cdLeft = Math.max(0, PING_COOLDOWN - (now - lastPingTime));
+  if (cdLeft > 0) {
+    document.getElementById('hudBottom').innerHTML =
+      `<span style="opacity:0.4">SIGNAL COOLDOWN</span>`;
+  } else {
+    document.getElementById('hudBottom').innerHTML =
+      `<span style="opacity:0.3">CLICK TO PING</span>`;
+  }
+}
+
+function drawNoise() {
+  if (frameCount % 3 !== 0) return;
+  const w = Math.floor(NC.width / 4);
+  const h = Math.floor(NC.height / 4);
+  const imgData = nctx.createImageData(w, h);
+  const data = imgData.data;
+  for (let i = 0; i < data.length; i += 4) {
+    const v = Math.random() * 255;
+    data[i] = v;
+    data[i+1] = v;
+    data[i+2] = v;
+    data[i+3] = 20;
+  }
+  nctx.putImageData(imgData, 0, 0);
+  // Scale up with CSS
+  NC.style.imageRendering = 'pixelated';
+}
+
+
+// ═══════════════════════════════════════════════════════
+// Game Flow
+// ═══════════════════════════════════════════════════════
+
+function showResult(won, rescued, total) {
+  gameState = 'result';
+  const rs = document.getElementById('resultScreen');
+  rs.style.display = 'flex';
+
+  const elapsed = ((Date.now() - roundStartTime) / 1000).toFixed(1);
+  const pingsUsed = pings.length + ghostPings.length;
+
+  if (won && rescued === total) {
+    document.getElementById('resultTitle').className = 'result-main hud-white';
+    document.getElementById('resultTitle').textContent = 'SIGNAL CLEAR';
+    playSuccessSound();
+  } else if (won) {
+    document.getElementById('resultTitle').className = 'result-main hud-text';
+    document.getElementById('resultTitle').textContent = 'PARTIAL EVACUATION';
+    playSuccessSound();
+  } else {
+    document.getElementById('resultTitle').className = 'result-main hud-red';
+    document.getElementById('resultTitle').textContent = 'SIGNAL LOST';
+    playFailSound();
+  }
+
+  document.getElementById('resultStats').innerHTML = `
+    <div class="result-stat">CIVILIANS EVACUATED: ${rescued}/${total}</div>
+    <div class="result-stat">TIME: ${elapsed}s</div>
+    <div class="result-stat">WORLDWIDE SAVED: ${totalSaved.toLocaleString()}</div>
+  `;
+
+  const isLastRound = currentRound >= ROUNDS.length - 1;
+  if (won && rescued >= total * 0.5) {
+    if (isLastRound) {
+      document.getElementById('resultPrompt').textContent = 'ALL ROUNDS CLEAR — CLICK TO EXIT THROUGH PORTAL';
+    } else {
+      document.getElementById('resultPrompt').textContent = 'CLICK TO CONTINUE';
+    }
+  } else {
+    document.getElementById('resultPrompt').textContent = 'CLICK TO RETRY';
+  }
+}
+
+function startRound(roundIdx) {
+  currentRound = roundIdx;
+  generateRound(roundIdx);
+  gameState = 'preround';
+
+  const rs = document.getElementById('resultScreen');
+  rs.style.display = 'none';
+
+  // Show round banner
+  const banner = document.getElementById('roundBanner');
+  const rd = ROUNDS[roundIdx];
+  document.getElementById('roundTitle').textContent = rd.name;
+  document.getElementById('roundSub').textContent = rd.desc;
+  banner.style.opacity = '1';
+
+  setTimeout(() => {
+    banner.style.opacity = '0';
+    gameState = 'playing';
+    roundStartTime = Date.now();
+  }, 3000);
+}
+
+function handleResultClick() {
+  const rescued = civilians.filter(c => c.rescued).length;
+  const total = civilians.length;
+  const won = rescued >= total * 0.5;
+
+  if (won) {
+    if (currentRound >= ROUNDS.length - 1) {
+      // Portal
+      gameState = 'portal';
+      document.getElementById('resultScreen').style.display = 'none';
+      // Show portal for 3 seconds, then redirect
+      setTimeout(() => {
+        window.location.href = 'https://portal.pieter.com';
+      }, 3000);
+    } else {
+      startRound(currentRound + 1);
+    }
+  } else {
+    startRound(currentRound);
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+// Title Screen
+// ═══════════════════════════════════════════════════════
+
+let titleAnimDone = false;
+let titleChars = 0;
+const titleFull = 'SIGNAL';
+
+function animateTitle() {
+  if (titleAnimDone) return;
+  titleChars++;
+  document.getElementById('titleText').textContent = titleFull.slice(0, titleChars);
+  if (titleChars >= titleFull.length) {
+    titleAnimDone = true;
+  } else {
+    setTimeout(animateTitle, 200);
+  }
+}
+
+function startFromTitle() {
+  if (gameState !== 'title') return;
+  initAudio();
+  const ts = document.getElementById('titleScreen');
+  const status = document.getElementById('titleStatus');
+
+  document.getElementById('titlePrompt').style.display = 'none';
+  status.style.opacity = '1';
+  status.textContent = 'CONNECTING TO OPERATOR NETWORK...';
+
+  setTimeout(() => {
+    status.textContent = `${GHOST_COUNT + 1} OPERATORS ONLINE. SIGNAL ESTABLISHED.`;
+    setTimeout(() => {
+      ts.style.opacity = '0';
+      setTimeout(() => {
+        ts.style.display = 'none';
+        startRound(0);
+      }, 1500);
+    }, 1500);
+  }, 2000);
+}
+
+// ═══════════════════════════════════════════════════════
+// Main Loop
+// ═══════════════════════════════════════════════════════
+
+let lastTime = 0;
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  C.width = W * dpr;
+  C.height = H * dpr;
+  C.style.width = W + 'px';
+  C.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cx = W / 2;
+  cy = H / 2;
+
+  NC.width = Math.floor(W / 4);
+  NC.height = Math.floor(H / 4);
+}
+
+function gameLoop(timestamp) {
+  const dt = Math.min(timestamp - lastTime, 50);
+  lastTime = timestamp;
+  frameCount++;
+  const now = Date.now();
+
+  // Flicker
+  flickerAlpha = 0.97 + Math.random() * 0.03;
+
+  // Clear
+  ctx.fillStyle = COLORS.bg;
+  ctx.fillRect(0, 0, W, H);
+
+  if (gameState === 'playing' || gameState === 'preround' || gameState === 'result' || gameState === 'portal') {
+    ctx.globalAlpha = flickerAlpha;
+
+    // Terrain (very faint)
+    drawTerrain(0.05);
+
+    // Grid
+    drawGrid();
+
+    // Radar sweep
+    drawSweep(now);
+
+    // Danger zones
+    drawDangerZones(now);
+
+    // Safety zones
+    drawSafetyZones(now);
+
+    // Civilians
+    drawCivilians(now);
+
+    // Pings
+    drawPings(now);
+
+    // Particles
+    drawParticles();
+
+    // Portal
+    if (gameState === 'portal') {
+      drawPortal(now);
+    }
+
+    ctx.globalAlpha = 1;
+  }
+
+  // Noise
+  drawNoise();
+
+  // HUD
+  drawHUD(now);
+
+  // Update
+  if (gameState === 'playing') {
+    updateGame(dt, now);
+  }
+
+  requestAnimationFrame(gameLoop);
+}
+
+function drawPortal(now) {
+  ctx.save();
+  const t = (now % 3000) / 3000;
+  const pulse = 0.5 + Math.sin(t * Math.PI * 2) * 0.3;
+
+  // Green ring
+  ctx.strokeStyle = COLORS.green;
+  ctx.globalAlpha = pulse;
+  ctx.lineWidth = 3;
+  ctx.shadowColor = COLORS.green;
+  ctx.shadowBlur = 30;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 50, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Inner glow
+  const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, 50);
+  grad.addColorStop(0, `rgba(0,255,65,${pulse * 0.3})`);
+  grad.addColorStop(1, 'rgba(0,255,65,0)');
+  ctx.fillStyle = grad;
+  ctx.globalAlpha = 1;
+  ctx.fill();
+
+  // Text
+  ctx.globalAlpha = pulse;
+  ctx.fillStyle = COLORS.green;
+  ctx.font = '14px "Share Tech Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('EXIT THROUGH PORTAL', cx, cy + 75);
+
+  ctx.restore();
+}
+
+// ═══════════════════════════════════════════════════════
+// Input
+// ═══════════════════════════════════════════════════════
+
+function handlePing(x, y) {
+  if (gameState === 'title') {
+    startFromTitle();
+    return;
+  }
+  if (gameState === 'result') {
+    handleResultClick();
+    return;
+  }
+  if (gameState === 'portal') {
+    window.location.href = 'https://portal.pieter.com';
+    return;
+  }
+  if (gameState !== 'playing') return;
+
+  const now = Date.now();
+  if (now - lastPingTime < PING_COOLDOWN) return;
+  lastPingTime = now;
+
+  createPing(x, y, playerIndex, false);
+}
+
+C.addEventListener('click', (e) => {
+  handlePing(e.clientX, e.clientY);
+});
+
+C.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  if (e.touches.length > 0) {
+    handlePing(e.touches[0].clientX, e.touches[0].clientY);
+  }
+}, { passive: false });
+
+C.addEventListener('mousemove', (e) => {
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+});
+
+window.addEventListener('keydown', (e) => {
+  if (gameState === 'title') startFromTitle();
+  if (gameState === 'result') handleResultClick();
+});
+
+window.addEventListener('resize', () => {
+  resize();
+  if (civilians.length > 0) generateTerrain();
+});
+
+// Accept vibeverse portal parameter
+const urlParams = new URLSearchParams(window.location.search);
+if (urlParams.get('portal') === 'true') {
+  // Start from beginning
+}
+
+// ═══════════════════════════════════════════════════════
+// Init
+// ═══════════════════════════════════════════════════════
+
+resize();
+animateTitle();
+document.getElementById('titleStat').textContent =
+  `WORLDWIDE: ${totalSaved.toLocaleString()} CIVILIANS EVACUATED`;
+requestAnimationFrame(gameLoop);
+
+</script>
+</body>
+</html>
